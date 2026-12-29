@@ -13,21 +13,18 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=hpc-common
 source "${SCRIPT_DIR}/hpc-common"
 
-if [[ $# -lt 1 ]]; then
-    echo "Usage: hpc-submit <job-dir-on-hpc> [sbatch-options]"
-    echo "Example: hpc-submit /home/${HPC_USER}/data/vasp_project/host"
-    exit 1
-fi
+require_args 1 "Usage: hpc-submit <job-dir-on-hpc> [sbatch-options]
+Example: hpc-submit /home/${HPC_USER}/data/vasp_project/host" "$@" 2>&1
 
 JOB_DIR="$1"
 shift
-SBATCH_ARGS=("$@")
 
 echo "Submitting Slurm job from: ${JOB_DIR} (submit script: ${HPC_SUBMIT_SCRIPT})"
-if [[ "${SBATCH_ARGS[*]:-}" == *"--dry-run"* ]]; then
-    hpc_bash "cd $(shell_quote "$JOB_DIR") && sbatch $(join_quoted "${SBATCH_ARGS[@]}") $(shell_quote "$HPC_SUBMIT_SCRIPT")"
+command="cd $(shell_quote "$JOB_DIR") && sbatch $(join_quoted "$@") $(shell_quote "$HPC_SUBMIT_SCRIPT")"
+if [[ "$*" == *"--dry-run"* ]]; then
+    hpc_bash "$command"
 else
-    output="$(hpc_bash "cd $(shell_quote "$JOB_DIR") && sbatch $(join_quoted "${SBATCH_ARGS[@]}") $(shell_quote "$HPC_SUBMIT_SCRIPT")")"
+    output="$(hpc_bash "$command")"
     echo "$output"
     job_id="$(printf '%s\n' "$output" | awk '/Submitted batch job/ {print $4; exit}')"
     if [[ -n "${job_id:-}" ]]; then

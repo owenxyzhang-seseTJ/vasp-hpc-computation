@@ -7,8 +7,9 @@ import csv
 import re
 from pathlib import Path
 
-TOTEN_RE = re.compile(r"free\s+energy\s+TOTEN\s+=\s+([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)")
-F_RE = re.compile(r"F=\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)")
+NUMBER = r"([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)"
+TOTEN_RE = re.compile(r"free\s+energy\s+TOTEN\s+=\s+" + NUMBER)
+F_RE = re.compile(r"F=\s*" + NUMBER)
 
 CONV_MARKERS = [
     "reached required accuracy",
@@ -27,46 +28,43 @@ ERROR_PATTERNS = [
 
 def read_text(path: Path) -> str:
     try:
-        return path.read_text(errors="ignore")
+        with open(path, errors="ignore") as f:
+            return f.read()
     except FileNotFoundError:
         return ""
 
 
-def parse_outcar(path: Path) -> dict:
-    text = read_text(path)
-    energies = [float(x) for x in TOTEN_RE.findall(text)]
-    lower = text.lower()
-    converged = any(marker.lower() in lower for marker in CONV_MARKERS)
-    errors = [pat for pat in ERROR_PATTERNS if pat in text]
+def _row(path, energies, converged, errors=""):
     return {
         "path": str(path),
-        "energy_ev": energies[-1] if energies else None,
+        "energy_ev": float(energies[-1]) if energies else None,
         "num_ionic_steps": len(energies),
         "converged_hint": converged,
-        "errors": ";".join(errors),
+        "errors": errors,
     }
+
+
+def parse_outcar(path: Path) -> dict:
+    text = read_text(path)
+    # Successful runs usually end with a standard timing block.
+    converged = any(text.find(marker, -4096) >= 0 for marker in CONV_MARKERS)
+    if not converged:
+        lower = text.lower()
+        converged = any(marker.lower() in lower for marker in CONV_MARKERS)
+    errors = ";".join(pat for pat in ERROR_PATTERNS if pat in text)
+    return _row(path, TOTEN_RE.findall(text), converged, errors)
 
 
 def parse_oszicar(path: Path) -> dict:
-    text = read_text(path)
-    energies = [float(x) for x in F_RE.findall(text)]
-    return {
-        "path": str(path),
-        "energy_ev": energies[-1] if energies else None,
-        "num_ionic_steps": len(energies),
-        "converged_hint": bool(energies),
-        "errors": "",
-    }
+    energies = F_RE.findall(read_text(path))
+    return _row(path, energies, bool(energies))
 
 
 def collect(root: Path) -> list[dict]:
-    rows = []
     outcars = sorted(root.rglob("OUTCAR"))
     if outcars:
-        rows.extend(parse_outcar(p) for p in outcars)
-    else:
-        rows.extend(parse_oszicar(p) for p in sorted(root.rglob("OSZICAR")))
-    return rows
+        return [parse_outcar(p) for p in outcars]
+    return [parse_oszicar(p) for p in sorted(root.rglob("OSZICAR"))]
 
 
 def main() -> None:

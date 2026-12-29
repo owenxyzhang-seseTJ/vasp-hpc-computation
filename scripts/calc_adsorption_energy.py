@@ -58,16 +58,9 @@ def main() -> None:
     eads_kjmol = eads_ev * EV_TO_KJMOL
 
     with open(args.output, "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=["E_host_ev", "E_guest_ev", "E_host_guest_ev", "n", "Eads_ev", "Eads_kJ_mol"])
-        writer.writeheader()
-        writer.writerow({
-            "E_host_ev": e_host,
-            "E_guest_ev": e_guest,
-            "E_host_guest_ev": e_hg,
-            "n": args.n,
-            "Eads_ev": eads_ev,
-            "Eads_kJ_mol": eads_kjmol,
-        })
+        writer = csv.writer(f)
+        writer.writerow(["E_host_ev", "E_guest_ev", "E_host_guest_ev", "n", "Eads_ev", "Eads_kJ_mol"])
+        writer.writerow([e_host, e_guest, e_hg, args.n, eads_ev, eads_kjmol])
     print(f"Eads = {eads_ev:.6f} eV = {eads_kjmol:.2f} kJ/mol")
     print(f"wrote {args.output}")
 

@@ -12,11 +12,8 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=hpc-common
 source "${SCRIPT_DIR}/hpc-common"
 
-if [[ $# -lt 2 ]]; then
-    echo "Usage: hpc-download <remote-path-on-hpc> <local-path>"
-    echo "Example: hpc-download /home/${HPC_USER}/data/vasp_project/host/OUTCAR ./"
-    exit 1
-fi
+require_args 2 "Usage: hpc-download <remote-path-on-hpc> <local-path>
+Example: hpc-download /home/${HPC_USER}/data/vasp_project/host/OUTCAR ./" "$@" 2>&1
 
 REMOTE_PATH="$1"
 LOCAL_PATH="$2"

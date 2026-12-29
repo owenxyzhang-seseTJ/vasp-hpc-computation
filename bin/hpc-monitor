@@ -14,8 +14,12 @@ FILTER="${1:-}"
 
 echo "=== Running/Pending Jobs ==="
 if [[ -n "${FILTER}" ]]; then
-    hpc_exec squeue -u "${HPC_USER}" | head -1
-    hpc_exec squeue -u "${HPC_USER}" | grep -i "${FILTER}" || true
+    # The header and matches should describe the same queue snapshot.
+    jobs="$(hpc_exec squeue -u "${HPC_USER}")"
+    if [[ -n "$jobs" ]]; then
+        printf '%s\n' "${jobs%%$'\n'*}"
+        grep -i "${FILTER}" <<< "$jobs" || true
+    fi
 else
     hpc_exec squeue -u "${HPC_USER}"
 fi

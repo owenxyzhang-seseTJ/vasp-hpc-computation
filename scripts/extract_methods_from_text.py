@@ -14,18 +14,22 @@ KEYS = {
     "force_fields": [r"UFF", r"TraPPE", r"DREIDING", r"OPLS", r"COMPASS"],
     "charges": [r"DDEC\d*", r"REPEAT", r"Mulliken", r"Bader", r"CM5"],
     "methods": [r"canonical Monte[- ]Carlo", r"GCMC", r"CI-NEB", r"NEB", r"MP2\.5", r"MP2", r"counterpoise", r"BSSE"],
-    "parameters": [r"\d+\s*eV", r"\d+\s*[x×]\s*\d+\s*[x×]\s*\d+", r"\d+\.?\d*\s*eV\s*\.?\s*[ÅA]-1", r"\d+\s*[x×]\s*10\^?\d+\s*cycles"],
+    "parameters": [r"\d+\s*eV", r"\d+\s*[x×]\s*\d+\s*[x×]\s*\d+", r"\d+(?:\.\d*)?\s*eV\s*\.?\s*[ÅA]-1", r"\d+\s*[x×]\s*10\^?\d+\s*cycles"],
 }
 
 
 def extract(text: str) -> dict:
+    # Skip absent literal keywords in plain text. Keep separate searches for
+    # overlapping terms such as SCAN/r2SCAN and D3/D3BJ.
+    lower = text.lower() if text.isascii() else None
     out = {}
     for key, pats in KEYS.items():
-        found = []
+        matches = set()
         for pat in pats:
-            found.extend(re.findall(pat, text, flags=re.I))
-        out[key] = sorted({str(x) for x in found})
-    formulas = re.findall(r"[A-Z][A-Za-z0-9_{}()\s+\-.]*=\s*E\([^\n]+", text)
+            if lower is None or not pat.isalnum() or pat.lower() in lower:
+                matches.update(re.findall(pat, text, re.I))
+        out[key] = sorted(matches)
+    formulas = re.findall(r"[A-Z][A-Za-z0-9_{}()\s+\-.]*=\s*E\([^\n]+", text) if "E(" in text else []
     out["energy_formula_candidates"] = formulas[:10]
     return out
 

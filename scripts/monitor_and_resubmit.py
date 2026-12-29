@@ -9,19 +9,20 @@ from pathlib import Path
 
 
 def classify(folder: Path) -> tuple[str, str]:
-    outcar = folder / "OUTCAR"
-    contcar = folder / "CONTCAR"
-    submit = folder / "submit.sh"
-    if not outcar.exists():
+    try:
+        with open(folder / "OUTCAR", errors="ignore") as f:
+            text = f.read()
+    except (FileNotFoundError, NotADirectoryError):
         return "not_started", "no OUTCAR"
-    text = outcar.read_text(errors="ignore")
-    if "reached required accuracy" in text:
+    marker = "reached required accuracy"
+    if text.find(marker, -4096) >= 0 or marker in text:
         return "converged", "accuracy marker found"
     if "ZBRENT" in text:
         return "failed_known", "ZBRENT line search issue"
     if "BRMIX" in text:
         return "failed_known", "charge mixing issue"
-    if contcar.exists() and contcar.stat().st_size > 0 and submit.exists():
+    contcar = folder / "CONTCAR"
+    if contcar.exists() and contcar.stat().st_size > 0 and (folder / "submit.sh").exists():
         return "restart_candidate", "CONTCAR and submit.sh exist"
     return "needs_review", "no convergence marker"
 
@@ -34,10 +35,8 @@ def main() -> None:
     parser.add_argument("-o", "--output", default="monitor_status.csv")
     args = parser.parse_args()
 
-    root = Path(args.root)
-    folders = sorted({p.parent for p in root.rglob("OUTCAR")})
     rows = []
-    for folder in folders:
+    for folder in sorted({p.parent for p in Path(args.root).rglob("OUTCAR")}):
         status, reason = classify(folder)
         command = args.submit_cmd if status == "restart_candidate" else ""
         rows.append({"folder": str(folder), "status": status, "reason": reason, "command": command})

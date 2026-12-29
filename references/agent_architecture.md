@@ -4,52 +4,22 @@
 
 Use this reference when designing a course-report workflow, a group computational protocol, or a multi-agent automation plan.
 
-## Main agent
+## Planning and optional roles
 
-The main workflow agent owns the plan and audit trail. It should:
+A single agent can complete the work. For authorised handoffs, choose only
+independent tasks and agree on the scientific question, source files, fixed
+parameters, units and acceptance tests. The lead owns the plan and checks
+the returned evidence before using it.
 
-1. restate the scientific goal;
-2. classify the task as adsorption-site search, DFT adsorption energy, diffusion barrier, output parsing, or monitoring;
-3. assign subagents;
-4. require human approval for scientific settings;
-5. write a run log.
-
-## Subagents
-
-### Literature-method agent
-
-Input: paper/SI text, PDF-extracted methods, or user notes.
-Output: a structured protocol containing software, model size, force field, charge model, MC settings, DFT settings, formulas, correction methods, and open questions.
-
-### RASPA agent
-
-Input: framework CIF, guest molecule, force field choice, charge model, ensemble, temperature/pressure/loading.
-Output: RASPA folder tree, simulation.input draft, force-field checklist, and parsing commands.
-
-### VASP input agent
-
-Input: POSCAR/CIF/XYZ, calculation type, approved template.
-Output: VASP folders, INCAR/KPOINTS checklist, submit script draft, and metadata.yaml.
-
-### Monitor agent
-
-Input: calculation root directory.
-Output: status table with converged, unconverged, failed, running, and missing-output jobs.
-
-### Repair agent
-
-Input: error classification.
-Output: a repair plan. It may propose copying CONTCAR to POSCAR, increasing NSW for unfinished ionic relaxation, or switching to a safer electronic minimization setting. It must ask before changing scientific parameters.
-
-### Parser agent
-
-Input: RASPA output, VASP OUTCAR/OSZICAR, NEB image directories.
-Output: CSV/JSON summaries, adsorption energies, diffusion barriers, and warnings.
-
-### Report agent
-
-Input: workflow log, parsed tables, user’s course-report outline.
-Output: methods paragraphs, workflow diagrams, result summaries, and limitations.
+| Role | Inputs | Result to verify |
+|---|---|---|
+| Literature | Paper, SI, notes | Protocol, equations, corrections and open settings |
+| RASPA | CIF, guest, force fields, charges, ensemble and state point | Inputs, sampling checks and labelled sites |
+| VASP | Structures, method and reference states | Inputs, PAW order, job script and metadata |
+| Monitor | Job IDs and directories | Scheduler status and output evidence for each job |
+| Repair | Errors and prior attempt | Minimal recovery in a new directory, proposed changes and restart command |
+| Parser | RASPA, OUTCAR/OSZICAR or image folders | Tables with units, convergence and unresolved cases |
+| Report | Protocol, tables and brief | Methods, figures, findings and source links |
 
 ## Audit metadata
 
@@ -71,12 +41,13 @@ status: draft
 notes: []
 ```
 
-## Required human approvals
+## Decisions and permissions
 
-Require explicit human approval before:
-
-- changing functional, dispersion correction, pseudopotential family, U value, spin state, charge, supercell, or k-point density;
-- resubmitting large batches;
-- deleting or overwriting raw output;
-- accepting a NEB barrier as physically meaningful;
-- writing final mechanistic conclusions.
+Use `human_approval_required` in the generated metadata to track material
+choices. Record approvals already supplied in the request or protocol. For a
+change to functional, dispersion, PAW family, U, spin, charge, supercell,
+k-point density, force field, site or NEB path, document the rationale and
+secure any missing authorisation before committing resources. Keep raw outputs
+intact. Check batch resubmission against the requested scope and active jobs.
+Justify a barrier or mechanism with converged images, physical checks and
+relevant comparisons.

@@ -1,15 +1,13 @@
 # Monitoring, Repair, and Resubmission
 
-## Status classes
+## Resolve status
 
-Classify each job as:
-
-- `not_started`: input files exist but no output.
-- `running_or_incomplete`: output exists but no final convergence marker.
-- `converged`: final energy and convergence marker found.
-- `failed_known`: known error pattern found.
-- `failed_unknown`: output exists but no recognized status.
-- `needs_human_review`: scientific or structural anomaly.
+Locate the job ID and compare squeue, sacct and the latest output times.
+`check_vasp_convergence.py` reports `not_started`, `converged`, `failed_known`,
+`incomplete` or `failed_unknown`. `monitor_and_resubmit.py` scans folders with
+OUTCAR and can report `restart_candidate` or `needs_review`. Check the final
+ionic step, electronic convergence and forces directly. A CONTCAR and submit.sh
+can be present while the job is still running.
 
 ## Common VASP technical issues
 
@@ -23,21 +21,13 @@ These are examples of technical repairs. Always report the proposed change.
 | missing WAVECAR/CHGCAR for restart | restart from structure only |
 | NEB image crashes due to bad geometry | inspect and regenerate images |
 
-## Do not auto-repair
+## Recovery
 
-Do not automatically change:
+Keep the scientific settings, charge and spin, cell, force field, sites and
+endpoints fixed. Preserve the original directory. Validate the last good geometry
+and restart files before staging a new attempt.
 
-- functional;
-- dispersion correction;
-- U values;
-- spin state;
-- charge state;
-- supercell;
-- k-point density;
-- force-field parameters;
-- adsorption site definition;
-- NEB endpoints.
-
-## Resubmission rule
-
-Default to dry-run. Print the command that would be run. Submit only when the user explicitly requests actual submission.
+`monitor_and_resubmit.py ROOT` prints proposed commands by default. Check
+the entire candidate list and the command (default `sbatch submit.sh`).
+`--execute` runs it in every candidate directory. Use this only for explicitly
+authorised resubmission. Inspect returned job IDs or errors in the scheduler.

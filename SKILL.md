@@ -1,252 +1,83 @@
 ---
 name: vasp-hpc-computation
-description: Framework-agnostic skill that turns porous-material RASPA / VASP / CI-NEB theoretical-computation tasks into auditable, semi-automated workflows on an HPC cluster accessed over a direct SSH connection. Covers adsorption energies, diffusion barriers, async job submission and tracking, monitoring, repair, and output parsing.
-framework_agnostic: true
+description: Plan, run, monitor and analyse porous-material calculations with VASP, RASPA and CI-NEB. Use for literature protocols, adsorption energies, diffusion barriers, convergence and restart diagnosis, result parsing, and Slurm jobs over SSH.
+metadata:
+  framework_agnostic: true
 ---
 
 # VASP HPC Computation
 
-A self-contained, vendor-neutral skill: the repository root *is* the skill.
-Any agent framework that can read a Markdown instruction file plus call shell
-scripts can load it (Claude/TRADE skills, Codex/WorkBuddy, OpenCode, OpenClaw,
-custom agents, etc.). There are no framework-specific manifests required at
-runtime — only the `bin/` helpers and the `scripts/`, `templates/`, `references/`
-directories that ship alongside this file.
+Start from the requested result, existing data and authorised decisions. Choose
+the calculations or checks that can change the answer. Reuse compatible runs,
+resolve routine details from project records and adapt the plan as evidence
+arrives. Parsing an OUTCAR can be a complete task. For an end-to-end study,
+follow through to validated results and their physical interpretation.
 
-## How to load this skill
+## Choose the relevant work
 
-- If your framework reads a single `SKILL.md` (TRADE, Claude skills, etc.), point
-  it at this file. The repository path is the skill root.
-- If your framework uses a plugin manifest, write a thin wrapper that simply
-  references `SKILL.md` as the entry instruction. No code changes are needed.
-- If your framework has no skill concept, paste the relevant sections below
-  (Core principle, Routing logic, Async pattern, Safety rules) into the agent's
-  system prompt and add `bin/` to `PATH`.
+Use individual scripts directly. Combine stages when their inputs depend on
+one another. Consult [project planning](references/agent_architecture.md) for
+optional roles, provenance and handoffs. `scripts/generate_project_skeleton.py`
+creates a draft tree and preserves existing files.
 
-Required user-side configuration (env vars or `~/.config/vasp-hpc-computation/env`):
-`HPC_HOST`, `HPC_USER`. See `.env.example` and the README.
+- **Literature.** [Extract settings](references/literature_extraction.md)
+  with `scripts/extract_methods_from_text.py`. Check units, signs, corrections
+  and ambiguous matches against the paper or SI. Separate reported settings
+  from proposed choices.
+- **Sites and loading.** For [RASPA](references/raspa_workflow.md), check CIF
+  activation, force fields, charges, periodic cell size, ensemble, guest,
+  temperature, pressure or loading, equilibration and sampling. Read
+  `scripts/parse_raspa_output.py` summaries against the original units, block
+  averages and component names. Preserve site identity, periodic images and
+  orientation when transferring selected configurations.
+- **Adsorption energy.** Use the [VASP guide](references/vasp_workflow.md).
+  Check chemistry, magnetic states and comparable convergence evidence.
+  For new systems compare relevant literature, PAW order, ENCUT, KPOINTS,
+  ISMEAR/SIGMA, dispersion, ISPIN/MAGMOM and LREAL before adapting
+  `templates/INCAR.opt`. Check `scripts/check_vasp_convergence.py` and
+  `scripts/parse_vasp_energy.py` against actual forces, electronic convergence
+  and final structures. Timing markers are hints. The batch parser uses
+  OSZICAR only if the tree has no OUTCAR. Verify a consistent energy reference
+  and unique labels, then use `scripts/calc_adsorption_energy.py` for
+  [E(host+nG) − E(host) − nE(G)] / n. Report units and negative sign for binding.
+- **Diffusion.** For [CI-NEB](references/neb_workflow.md), verify minima,
+  composition, cell, atom order, periodic continuity and image geometry.
+  Adapt `templates/INCAR.neb` to the system and build. Check each image,
+  including both endpoints, and inspect the saddle and forces before reporting
+  E_TS − E_IS. `scripts/parse_neb_barrier.py` falls back to OSZICAR per image
+  and references the first available energy. Resolve missing images before
+  interpreting a profile.
 
-## Core principle
+## Run and monitor
 
-Turn porous-material theoretical-computation tasks into auditable,
-semi-automated workflows on an HPC cluster. Separate **scientific decisions**
-from **automation actions**:
+Use the repository root as the skill directory. For remote work set HPC_USER
+and the SSH alias HPC_HOST (default `hpc-login`) via the environment or
+`~/.config/vasp-hpc-computation/env`. See [configuration](README.md) and
+`.env.example` for CONFIG_FILE, HPC_DATA_ROOT, HPC_SUBMIT_SCRIPT and HPC_JOB_LOG.
 
-- Human decides: model, physical question, functional/force field, convergence
-  criteria, adsorption sites, diffusion path, final mechanism.
-- Agent automates: directory structure, templates, scripts, checks, parsing,
-  status summaries, restart suggestions, plots, report drafts.
+- Verify `bin/hpc-connect --check`, then use `bin/hpc-connect COMMAND ...` to
+  inspect the target, modules and queue. Match partition, resources and VASP_MODULE
+  to the cluster. Check the executable in `templates/submit_opt.sh` (vasp_std)
+  or `templates/submit_neb.sh` (vasp_neb) and the task count per NEB image.
+- Use `bin/hpc-upload LOCAL REMOTE` and, for authorised submissions,
+  `bin/hpc-submit JOB_DIR [sbatch options]`. Check the returned job ID and
+  JSONL record in HPC_JOB_LOG. For a submission request return the ID and path.
+  For a result request monitor with `bin/hpc-monitor [FILTER]`, reconcile
+  squeue and sacct with outputs, and use `bin/hpc-download REMOTE LOCAL`.
+  Resume from logged IDs across sessions and check for active duplicates.
+- For [repair](references/monitoring_repair.md) preserve the failed attempt.
+  `scripts/monitor_and_resubmit.py` previews by default. Use `--execute` only
+  for explicitly authorised resubmission after checking every candidate, its
+  submission script and the queue. Keep the physical model fixed during
+  technical recovery. Record deviations and resolve material scientific
+  choices against the user's approved protocol.
 
-Default scope: RASPA for MC/GCMC adsorption configuration search and VASP for
-periodic DFT geometry optimization, adsorption energies, and CI-NEB diffusion
-barriers.
+## Verify and deliver
 
-## SSH connection to the HPC
-
-Connection: **workstation → HPC login node** over a direct SSH alias.
-
-All SSH/scp commands go straight to the HPC login node using the SSH alias
-configured in `~/.ssh/config` (default `hpc-login`).
-
-> All connection parameters (host alias, username, port, key path) are
-> env-overridable and **not hardcoded** anywhere in this skill. Default SSH
-> alias is `hpc-login`. `HPC_USER` is **required**. See `.env.example` and the
-> repository README.
-
-### Command template
-
-```bash
-# Remote command execution
-ssh ${HPC_HOST} '<command>'
-
-# Upload
-scp local_file ${HPC_HOST}:<remote_path>/
-
-# Download
-scp ${HPC_HOST}:<remote_path>/OUTCAR ./
-```
-
-### Bundled HPC tools (`bin/`)
-
-- `hpc-connect [command]`: open an interactive shell or run a command on the HPC.
-- `hpc-submit <job-dir> [sbatch-opts]`: submit a Slurm job via `sbatch`. Honors
-  `HPC_SUBMIT_SCRIPT` (default `submit.sh`; override when your project uses
-  `submit.slurm`, `submit_core.sh`, etc.).
-- `hpc-monitor [job-pattern]`: query `squeue`/`sacct` for job status.
-- `hpc-upload <local> <remote>`: upload files to the HPC via `scp`.
-- `hpc-download <remote> <local>`: download files from the HPC via `scp`.
-
-All helpers source `bin/hpc-common`, which reads the env vars above and the
-config file at `${CONFIG_FILE:-$HOME/.config/vasp-hpc-computation/env}`.
-
-### HPC directory conventions
-
-- User home: typically `/home/${HPC_USER}/` (override via `HPC_DATA_ROOT`).
-- Data root: `${HPC_DATA_ROOT}` (default `/home/${HPC_USER}/data/`).
-- VASP executable: check with `which vasp_std` or `module avail vasp`.
-- Slurm scheduler: `sbatch <HPC_SUBMIT_SCRIPT>`, `squeue -u ${HPC_USER}`.
-
-## Routing logic (single-agent direct dispatch)
-
-When the skill is loaded by a single agent, route the task to the matching
-reference + script. A multi-agent runtime may instead spawn one sub-agent per
-route; both modes are valid.
-
-1. User provides a paper / SI / methods paragraph → extract a computational
-   protocol first. Use `references/literature_extraction.md` and
-   `scripts/extract_methods_from_text.py`.
-2. User wants a new project workflow → build a folder plan using
-   `references/agent_architecture.md` and `scripts/generate_project_skeleton.py`.
-3. Task involves RASPA input/output → use `references/raspa_workflow.md` and
-   `scripts/parse_raspa_output.py`.
-4. Task involves VASP adsorption energies → use `references/vasp_workflow.md`
-   and `scripts/parse_vasp_energy.py`, `scripts/calc_adsorption_energy.py`,
-   `scripts/check_vasp_convergence.py`.
-5. Task involves diffusion barriers → use `references/neb_workflow.md` and
-   `scripts/parse_neb_barrier.py`.
-6. Task involves job monitoring, repair, or resubmission → use
-   `references/monitoring_repair.md` and `scripts/monitor_and_resubmit.py`.
-7. Task is a course report or group documentation → use
-   `references/report_writing.md`.
-
-## Standard RASPA → VASP → NEB workflow
-
-For porous-material adsorption and diffusion studies:
-
-1. **Literature extraction**: force field, charge model, MC cycles, supercell,
-   DFT functional, cutoff, k-points, energy definitions.
-2. **RASPA search**: canonical MC or GCMC to locate plausible adsorption sites.
-3. **Structure transfer**: convert selected RASPA configurations into
-   VASP-ready structures.
-4. **VASP optimization**: optimize host, guest, and host+guest with consistent
-   settings.
-5. **Adsorption energy**: `Eads = E(host+guest) − E(host) − E(guest)`.
-6. **Diffusion barrier**: if separation is kinetic, generate a CI-NEB path and
-   compute `Ea = E_TS − E_IS`.
-7. **Monitoring and repair**: classify errors; apply only reversible technical
-   repairs automatically.
-8. **Reporting**: methods, tables, mechanism-oriented interpretation.
-
-## INCAR parameter principle (critical)
-
-`templates/INCAR.opt` and `templates/INCAR.neb` are **starting points only**.
-For every new structure:
-
-1. Identify the chemistry (open-shell vs closed-shell, metal vs insulator,
-   transition metals, magnetism, soft modes).
-2. **Search the literature / web for analogous systems** and compare candidate
-   settings (functional, ENCUT, ISMEAR/SIGMA, IVDW, ISPIN/MAGMOM, KPOINTS).
-3. Only then commit to an INCAR. **Never blindly copy a template.**
-4. Record the reasoning in `metadata.yaml` or `workflow_log.md` so the choice
-   is auditable.
-
-The templates already leave `ISPIN`, `MAGMOM`, `LREAL` etc. commented where a
-per-system decision is required.
-
-## Async job pattern (critical)
-
-VASP calculations take hours to days. **Never wait for a job to finish
-in-session.** Follow this pattern:
-
-1. **Submit phase (current session)**: prepare inputs → upload → submit →
-   record Job ID → return to user immediately.
-2. **Record**: `hpc-submit` appends a JSON object to `${HPC_JOB_LOG}` (default
-   `$HOME/.local/share/vasp-hpc-computation/hpc-jobs.jsonl`): Job ID, HPC
-   directory, calculation type, submit time, status.
-3. **Tell the user**: "Job `<id>` 已提交，预计 X h。下次来问 'Job `<id>`
-   算完了吗' 即可。"
-4. **Check phase (next session)**: user returns → read the job log → query
-   `squeue`/`sacct` → if `COMPLETED`, proceed to result parsing; if `RUNNING`,
-   report progress; if `FAILED`, route to monitoring/repair.
-
-Job record shape (one JSON object per line):
-
-```json
-{"job_id":"1654321","hpc_dir":"/home/${HPC_USER}/data/vasp_project/host","calc_type":"geometry_optimization","submit_time":"2026-06-15T19:30:00+08:00","status":"submitted","notes":"host optimization for adsorption energy"}
-```
-
-## Monitoring & repair quick reference
-
-Status classes: `not_started`, `running_or_incomplete`, `converged`,
-`failed_known`, `failed_unknown`, `needs_human_review`.
-
-Common technical repairs (always **report** the proposed change):
-
-| Symptom | Possible action |
-|---|---|
-| Ionic relaxation hit NSW but forces still decreasing | continue from `CONTCAR` with larger `NSW` |
-| Electronic convergence difficult | safer `ALGO`, larger `NELM`, smaller mixing (after approval) |
-| `ZBRENT` / line-search issues | smaller `POTIM` or different `IBRION` (after approval) |
-| Missing `WAVECAR`/`CHGCAR` for restart | restart from structure only |
-| NEB image crashes on bad geometry | inspect and regenerate images |
-
-**Do not auto-repair** scientific parameters: functional, dispersion, U values,
-spin/charge state, supercell, k-point density, force-field parameters,
-adsorption-site definition, NEB endpoints.
-
-Resubmission rule: default to `--dry-run`. Submit only when the user explicitly
-asks.
-
-## Safety and audit rules
-
-- Never overwrite raw calculation outputs. Derived files go under `analysis/`,
-  `parsed/`, or timestamped directories.
-- Never delete calculation directories automatically.
-- Never change scientific settings (functional, IVDW, ENCUT, KPOINTS, force
-  field, charges, NEB path) without explicitly reporting the change.
-- For HPC resubmission, produce the command or use `--dry-run` by default
-  unless the user explicitly asks to submit.
-- Treat AI-generated scripts as drafts until tested on a small directory.
-- Record every generated workflow in `workflow_log.md` or `metadata.yaml`.
-- Verify SSH connectivity before any HPC operation.
-- Check available modules and queue status before submitting.
-- Log all HPC operations with timestamps.
-
-## Output patterns
-
-When the user asks for a workflow, provide: (1) folder tree, (2) step-by-step
-workflow, (3) scripts to run, (4) parameter checklist, (5) validation
-checklist, (6) expected outputs.
-
-When the user asks for a script, provide executable code plus usage examples.
-
-## Bundled scripts (`scripts/`)
-
-- `generate_project_skeleton.py` — create a RASPA/VASP workflow folder skeleton.
-- `parse_vasp_energy.py` — extract final TOTEN and convergence hints from
-  OUTCAR/OSZICAR.
-- `calc_adsorption_energy.py` — compute adsorption energies from host, guest,
-  and host_guest energies.
-- `check_vasp_convergence.py` — batch-check VASP job status.
-- `parse_neb_barrier.py` — parse NEB image energies and compute the barrier.
-- `parse_raspa_output.py` — extract common RASPA loading/energy values.
-- `extract_methods_from_text.py` — heuristic extractor for computational-method
-  paragraphs.
-- `monitor_and_resubmit.py` — monitor VASP folders and prepare dry-run
-  resubmission commands.
-
-Always inspect script help with `python <script> --help` before using on user
-data.
-
-## Templates (`templates/`)
-
-- `INCAR.opt`, `INCAR.neb` — starting-point INCAR files. See the INCAR
-  parameter principle above; do not use verbatim.
-- `submit_opt.sh`, `submit_neb.sh` — Slurm submit scripts (24 cores per node,
-  `module load` via `/etc/profile.d/modules.sh`, `cd $SLURM_SUBMIT_DIR`,
-  `mpirun -np $SLURM_NTASKS vasp_std`). Override the module name with
-  `VASP_MODULE` (e.g. `vasp/vasp6.4.2_intel` or `vasp/vasp6.4.2_vtst_intel`
-  for NEB).
-
-## References (`references/`)
-
-Deeper SOPs that the routing logic dispatches to:
-
-- `agent_architecture.md` — folder plan, audit metadata, human-approval gates.
-- `literature_extraction.md` — protocol extraction from papers/SI.
-- `raspa_workflow.md` — RASPA MC/GCMC input and output.
-- `vasp_workflow.md` — adsorption-energy calculations, validation, interpretation.
-- `neb_workflow.md` — CI-NEB path setup and barrier parsing.
-- `monitoring_repair.md` — status classification, technical-repair table,
-  resubmission rule.
-- `report_writing.md` — course-report / group-document structure.
+Keep raw outputs intact and derived data under `analysis/`, `parsed/` or a
+new attempt. Test new scripts on a representative case. Record inputs,
+versions, decisions, timestamps, commands, convergence and units in
+`workflow_log.md` or `metadata.yaml`. Deliver the requested script with usage,
+a runnable plan with validation criteria, or the verified tables and
+interpretation. Use the [report guide](references/report_writing.md) for
+course or group documentation.

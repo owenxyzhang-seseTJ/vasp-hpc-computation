@@ -33,10 +33,8 @@ or key path is hardcoded** anywhere in this repo.
 - Monitor `squeue` / `sacct` status with `hpc-monitor`.
 - Download completed output folders with `hpc-download`.
 - Parse VASP / RASPA / NEB outputs with bundled Python scripts.
-- Enforce an **async-first** VASP workflow discipline: submit, record, return;
-  parse later.
-- Route tasks to the matching reference + script via the routing logic in
-  `SKILL.md`.
+- Return a submission receipt or follow the job through validation, as requested.
+- Select scripts and checks from the evidence available at each stage.
 
 ### Repository layout
 
@@ -66,7 +64,7 @@ vasp-hpc-computation/
 - **Codex / WorkBuddy plugin**: write a thin `plugin.json` that references
   `SKILL.md` as the entry instruction. No code changes are needed.
 - **OpenCode / OpenClaw / custom agents**: paste the relevant sections of
-  `SKILL.md` (Core principle, Routing logic, Async pattern, Safety rules) into
+  `SKILL.md` into
   the agent's system prompt and add `bin/` to `PATH`.
 - **No-skill runtime**: just use `bin/` and `scripts/` directly from a shell.
 
@@ -135,33 +133,20 @@ HPC_HOST=hpc-login HPC_USER=your_username hpc-connect --check
 HPC_SUBMIT_SCRIPT=submit.slurm hpc-submit /home/your_username/data/vasp_project/host
 ```
 
-### Async-first workflow (critical)
+### Job tracking and templates
 
-VASP jobs run hours to days. Never wait for completion in-session.
+`hpc-submit` records the job ID, directory, calculation type, submit time,
+status and notes in `HPC_JOB_LOG`. For monitoring, resume with the recorded ID,
+query `hpc-monitor` and verify the actual output before reporting convergence.
+`scripts/monitor_and_resubmit.py` previews restart candidates by default.
+`hpc-submit` passes sbatch options to the remote scheduler. Check support
+for a scheduler test option such as `--test-only` on the target cluster.
 
-1. **Submit phase** (current session): prepare inputs → upload → submit →
-   record Job ID → return to the user immediately.
-2. **Record**: `hpc-submit` appends a JSON row to `${HPC_JOB_LOG}` (Job ID,
-   HPC dir, calc type, submit time, status).
-3. **Tell the user**: "Job 1654321 submitted, ETA 8-12h. Next time just ask
-   'Is Job 1654321 done?'"
-4. **Check phase** (next session): `hpc-monitor` → if `COMPLETED`, parse
-   results; if `RUNNING`, report progress.
-
-See `SKILL.md` for the full routing logic, INCAR parameter principle,
-monitoring & repair quick reference, and safety rules.
-
-### Templates
-
-`templates/INCAR.opt` and `templates/INCAR.neb` are **starting points only**.
-For every new structure, search the literature / web for analogous systems and
-compare candidate settings before committing. See the "INCAR parameter
-principle" section in `SKILL.md`.
-
-`templates/submit_opt.sh` and `templates/submit_neb.sh` are Slurm submit
-scripts for a 24-core CPU node: `source /etc/profile.d/modules.sh`,
-`module load ${VASP_MODULE}`, `cd $SLURM_SUBMIT_DIR`,
-`mpirun -np $SLURM_NTASKS vasp_std`.
+Use `templates/INCAR.opt` and `templates/INCAR.neb` as starting points. For
+each new structure compare the chemistry, convergence evidence and literature
+before selecting settings. Adapt the 24-task examples in `templates/submit_opt.sh`
+and `templates/submit_neb.sh` to the partition, installed `VASP_MODULE`,
+executable (`vasp_std` or `vasp_neb`) and NEB image count.
 
 ### Safety rules
 
@@ -170,8 +155,7 @@ scripts for a 24-core CPU node: `source /etc/profile.d/modules.sh`,
 - Never delete calculation directories automatically.
 - Never change scientific settings (functional, dispersion, ENCUT, KPOINTS,
   force field, charges, NEB path) without explicitly reporting it.
-- Default to `--dry-run` for resubmission; submit only when the user explicitly
-  asks.
+- Preview resubmission by default. Use `--execute` only with explicit authorisation.
 - Treat AI-generated scripts as drafts until tested on a small directory.
 
 ### License
@@ -207,8 +191,8 @@ OpenClaw、自定义 agent 等）。运行时不需要任何框架特定的清�
 - 用 `hpc-monitor` 查询 `squeue` / `sacct` 状态。
 - 用 `hpc-download` 下载已完成的输出目录。
 - 用内置 Python 脚本解析 VASP / RASPA / NEB 输出。
-- 强制执行**异步优先**的 VASP 工作流纪律：提交、记录、返回；稍后再解析。
-- 通过 `SKILL.md` 中的路由逻辑将任务分派到匹配的 reference 与脚本。
+- 根据目标交付提交回执，或持续跟踪到收敛检查和结果解析。
+- 根据已有数据和运行结果选择所需脚本及验证方法。
 
 ### 仓库结构
 
@@ -238,7 +222,7 @@ vasp-hpc-computation/
 - **Codex / WorkBuddy 插件**：写一个薄薄的 `plugin.json`，引用 `SKILL.md`
   作为入口指令即可，无需改动代码。
 - **OpenCode / OpenClaw / 自定义 agent**：将 `SKILL.md` 中的相关章节
-  （核心原则、路由逻辑、异步模式、安全规则）粘贴进 agent 的 system prompt，
+  粘贴进 agent 的 system prompt，
   并将 `bin/` 加入 `PATH`。
 - **无 skill 运行时**：直接在 shell 中使用 `bin/` 与 `scripts/`。
 
@@ -306,31 +290,17 @@ HPC_HOST=hpc-login HPC_USER=your_username hpc-connect --check
 HPC_SUBMIT_SCRIPT=submit.slurm hpc-submit /home/your_username/data/vasp_project/host
 ```
 
-### 异步优先工作流（关键）
+### 作业跟踪与模板
 
-VASP 作业运行数小时至数天。**绝不**在会话内等待完成。
+`hpc-submit` 会把作业 ID、目录、计算类型、提交时间、状态和备注写入
+`HPC_JOB_LOG`。跟踪时用作业 ID 查询 `hpc-monitor`，结合原始输出核对收敛。
+`scripts/monitor_and_resubmit.py` 默认预览重提候选。`hpc-submit` 会把
+sbatch 参数传给调度器，使用 `--test-only` 等试算选项前先核实集群支持情况。
 
-1. **提交阶段**（当前会话）：准备输入 → 上传 → 提交 → 记录作业 ID →
-   立即返回给用户。
-2. **记录**：`hpc-submit` 向 `${HPC_JOB_LOG}` 追加一行 JSON（作业 ID、
-   HPC 目录、计算类型、提交时间、状态）。
-3. **告知用户**："Job 1654321 已提交，预计 8-12h。下次来问 'Job
-   1654321 算完了吗' 即可。"
-4. **查询阶段**（下次会话）：`hpc-monitor` → 若 `COMPLETED`，解析结果；
-   若 `RUNNING`，汇报进度。
-
-完整路由逻辑、INCAR 参数原则、监控与修复速查、安全规则见 `SKILL.md`。
-
-### 模板
-
-`templates/INCAR.opt` 与 `templates/INCAR.neb` **仅为起点**。
-对于每个新结构，应先检索文献 / 网络上的同类体系，比较候选参数后再确定。
-参见 `SKILL.md` 的"INCAR 参数原则"章节。
-
-`templates/submit_opt.sh` 与 `templates/submit_neb.sh` 是面向 24 核 CPU 节点
-的 Slurm 提交脚本：`source /etc/profile.d/modules.sh`、
-`module load ${VASP_MODULE}`、`cd $SLURM_SUBMIT_DIR`、
-`mpirun -np $SLURM_NTASKS vasp_std`。
+`templates/INCAR.opt` 与 `templates/INCAR.neb` 提供初始参数。新结构应结合化学
+特征、收敛证据和同类文献选择设置。根据分区、`VASP_MODULE`、实际可执行文件
+（`vasp_std` 或 `vasp_neb`）和 NEB 图像数调整 `templates/submit_opt.sh` 与
+`templates/submit_neb.sh` 中的 24 任务示例。
 
 ### 安全规则
 
@@ -338,7 +308,7 @@ VASP 作业运行数小时至数天。**绝不**在会话内等待完成。
 - 绝不自动删除计算目录。
 - 绝不在未显式报告的情况下更改科学设置（泛函、色散校正、ENCUT、KPOINTS、
   力场、电荷、NEB 路径）。
-- 重提交默认使用 `--dry-run`；仅当用户明确要求时才真正提交。
+- 默认预览重提命令。仅在用户明确授权后使用 `--execute`。
 - 将 AI 生成的脚本视为草稿，先在小目录上测试再投入使用。
 
 ### 许可证

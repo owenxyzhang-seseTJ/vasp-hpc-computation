@@ -7,19 +7,34 @@ import csv
 import re
 from pathlib import Path
 
+NUMBER = r"([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)"
+LABELS = {
+    "absolute_loading": "average loading absolute",
+    "excess_loading": "average loading excess",
+    "host_guest_energy": "host-adsorbate energy:",
+    "total_energy": "total energy:",
+}
 PATTERNS = {
-    "absolute_loading": re.compile(r"Average loading absolute\s+\[.*?\]\s+([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)", re.I),
-    "excess_loading": re.compile(r"Average loading excess\s+\[.*?\]\s+([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)", re.I),
-    "host_guest_energy": re.compile(r"Host-adsorbate energy:\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)", re.I),
-    "total_energy": re.compile(r"Total energy:\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)", re.I),
+    key: re.compile(label + (r"\s+\[.*?\]\s+" if key.endswith("_loading") else r"\s*") + NUMBER, re.I)
+    for key, label in LABELS.items()
 }
 
 
 def parse_file(path: Path) -> dict:
-    text = path.read_text(errors="ignore")
+    with open(path, errors="ignore") as f:
+        text = f.read()
     row = {"path": str(path)}
+    # Most summaries end the file. For missing fields skip a full regex scan
+    # if the label is absent. Preserve regex case folding on Unicode input.
+    start = len(text) - 512
+    lower = None
     for key, pat in PATTERNS.items():
-        vals = pat.findall(text)
+        vals = pat.findall(text, start)
+        if start > 0 and not vals:
+            if lower is None and text.isascii():
+                lower = text.lower()
+            if lower is None or LABELS[key] in lower:
+                vals = pat.findall(text)
         row[key] = vals[-1] if vals else ""
     return row
 
@@ -31,8 +46,10 @@ def main() -> None:
     args = parser.parse_args()
     root = Path(args.root)
     files = sorted(root.rglob("*.data")) + sorted(root.rglob("*.out")) + sorted(root.rglob("output*"))
-    rows = [parse_file(p) for p in files if p.is_file()]
-    fields = ["path", "absolute_loading", "excess_loading", "host_guest_energy", "total_energy"]
+    # A path such as output.data belongs to two groups. Preserve both CSV rows.
+    parsed = {p: parse_file(p) for p in dict.fromkeys(files) if p.is_file()}
+    rows = [parsed[p] for p in files if p in parsed]
+    fields = ["path", *PATTERNS]
     with open(args.output, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()

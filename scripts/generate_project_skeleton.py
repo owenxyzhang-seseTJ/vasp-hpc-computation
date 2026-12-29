@@ -59,7 +59,8 @@ def main() -> None:
     parser.add_argument("project")
     args = parser.parse_args()
     root = Path(args.project)
-    dirs = [
+    # Template directories are created by write() together with their files.
+    for folder in (
         "00_literature",
         "01_structures/raw",
         "01_structures/processed",
@@ -72,11 +73,8 @@ def main() -> None:
         "analysis/tables",
         "analysis/figures",
         "logs",
-        "templates/vasp",
-        "templates/raspa",
-    ]
-    for d in dirs:
-        (root / d).mkdir(parents=True, exist_ok=True)
+    ):
+        (root / folder).mkdir(parents=True, exist_ok=True)
     write(root / "templates/vasp/INCAR.opt", INCAR_OPT)
     write(root / "templates/vasp/KPOINTS.gamma", KPOINTS_GAMMA)
     write(root / "templates/raspa/simulation.input", RASPA_TEMPLATE)

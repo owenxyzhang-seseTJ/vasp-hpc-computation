@@ -47,19 +47,15 @@ shell_quote() {
 }
 
 join_quoted() {
-    local out="" arg
-    for arg in "$@"; do
-        if [[ -n "$out" ]]; then
-            out+=" "
-        fi
-        out+="$(shell_quote "$arg")"
-    done
-    printf '%s' "$out"
+    local quoted
+    if (( $# )); then
+        printf -v quoted '%q ' "$@"
+        printf '%s' "${quoted% }"
+    fi
 }
 
 require_args() {
-    local count="$1"
-    local usage="$2"
+    local count="$1" usage="$2"
     shift 2
     if [[ "$#" -lt "$count" ]]; then
         echo "$usage" >&2
@@ -69,15 +65,12 @@ require_args() {
 
 # Run a command on the HPC over a direct SSH connection.
 hpc_exec() {
-    local inner
-    inner="$(join_quoted "$@")"
-    ssh "$HPC_HOST" -- "$inner"
+    ssh "$HPC_HOST" -- "$(join_quoted "$@")"
 }
 
 # Run a bash -lc script on the HPC.
 hpc_bash() {
-    local script="$1"
-    hpc_exec bash -lc "$script"
+    hpc_exec bash -lc "$1"
 }
 
 # Verify SSH connectivity to the HPC.
@@ -88,12 +81,8 @@ check_hpc() {
 
 # Append a job record to the local JSONL log.
 record_job_jsonl() {
-    local job_id="$1"
-    local hpc_dir="$2"
-    local calc_type="${3:-vasp}"
-    local notes="${4:-submitted through vasp-hpc-computation}"
     mkdir -p "$(dirname "$HPC_JOB_LOG")"
-    python3 - "$HPC_JOB_LOG" "$job_id" "$hpc_dir" "$calc_type" "$notes" <<'PY'
+    python3 - "$HPC_JOB_LOG" "$1" "$2" "${3:-vasp}" "${4:-submitted through vasp-hpc-computation}" <<'PY'
 import json
 import sys
 from datetime import datetime, timezone
