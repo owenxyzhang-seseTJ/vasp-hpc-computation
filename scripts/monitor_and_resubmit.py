@@ -14,13 +14,13 @@ def classify(folder: Path) -> tuple[str, str]:
             text = f.read()
     except (FileNotFoundError, NotADirectoryError):
         return "not_started", "no OUTCAR"
+    # Check each marker near the end first, retaining precedence across the whole log.
     marker = "reached required accuracy"
     if text.find(marker, -4096) >= 0 or marker in text:
         return "converged", "accuracy marker found"
-    if "ZBRENT" in text:
-        return "failed_known", "ZBRENT line search issue"
-    if "BRMIX" in text:
-        return "failed_known", "charge mixing issue"
+    for pattern, reason in (("ZBRENT", "ZBRENT line search issue"), ("BRMIX", "charge mixing issue")):
+        if text.find(pattern, -1024) >= 0 or (pattern[0] in text and pattern in text):
+            return "failed_known", reason
     contcar = folder / "CONTCAR"
     if contcar.exists() and contcar.stat().st_size > 0 and (folder / "submit.sh").exists():
         return "restart_candidate", "CONTCAR and submit.sh exist"

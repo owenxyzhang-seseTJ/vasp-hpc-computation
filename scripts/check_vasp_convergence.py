@@ -24,11 +24,12 @@ def classify(folder: Path) -> dict:
             continue
     else:
         return {"folder": str(folder), "status": "not_started", "reason": "no OUTCAR/OSZICAR", "suggestion": "check submission"}
+    # Check each marker near the end first, retaining precedence across the whole log.
     marker = "reached required accuracy"
     if text.find(marker, -4096) >= 0 or marker in text:
         return {"folder": str(folder), "status": "converged", "reason": "accuracy marker found", "suggestion": "parse energy"}
     for pattern, reason in KNOWN_ERRORS.items():
-        if pattern in text:
+        if text.find(pattern, -1024) >= 0 or (pattern[0] in text and pattern in text):
             return {"folder": str(folder), "status": "failed_known", "reason": reason, "suggestion": "inspect and apply minimal repair after approval"}
     contcar = folder / "CONTCAR"
     if contcar.exists() and contcar.stat().st_size > 0:
